@@ -26,6 +26,11 @@ class _ContactsScreenState extends State<ContactsScreen> {
   String query = '';
   bool onlyFavorites = false;
 
+  int _cachedRev = -1;
+  String _cachedQuery = '';
+  bool _cachedOnlyFav = false;
+  List<ContactModel> _cachedList = const <ContactModel>[];
+
   @override
   void initState() {
     super.initState();
@@ -33,6 +38,27 @@ class _ContactsScreenState extends State<ContactsScreen> {
   }
 
   Future<void> _resync() => data.syncDeviceContacts(force: true);
+
+  List<ContactModel> _visibleContacts(int rev) {
+    if (rev == _cachedRev &&
+        query == _cachedQuery &&
+        onlyFavorites == _cachedOnlyFav) {
+      return _cachedList;
+    }
+    var list = data.contacts
+        .where((c) =>
+            c.name.toLowerCase().contains(query.toLowerCase()) ||
+            c.phone.contains(query))
+        .toList();
+    if (onlyFavorites) list = list.where((c) => c.favorite).toList();
+    list.sort(
+        (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    _cachedRev = rev;
+    _cachedQuery = query;
+    _cachedOnlyFav = onlyFavorites;
+    _cachedList = list;
+    return list;
+  }
 
   void _openConversationFor(ContactModel c) async {
     final convo = data.ensureConversation(c.name,
@@ -42,106 +68,101 @@ class _ContactsScreenState extends State<ContactsScreen> {
     if (mounted) setState(() {});
   }
 
-  void _showAddContact(BuildContext sheetCtx) {
+  void _showAddContact() {
     final nameCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (_) => Padding(
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: GlassSheet(title: 'New Contact', children: [
-          TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(labelText: 'Full name')),
-          const SizedBox(height: 10),
-          TextField(
-              controller: phoneCtrl,
-              keyboardType: TextInputType.phone,
-              decoration:
-                  const InputDecoration(labelText: 'Phone number')),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: context.cAccent,
-                    foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12))),
-              onPressed: () {
-                if (nameCtrl.text.trim().isEmpty ||
-                    phoneCtrl.text.trim().isEmpty) {
-                  return;
-                }
-                data.upsertContact(ContactModel(
-                  id: 'ct${DateTime.now().microsecondsSinceEpoch}',
-                  name: nameCtrl.text.trim(),
-                  phone: phoneCtrl.text.trim(),
-                  avatarColor: kAccentDarkBlueSoft,
-                ));
-                Navigator.pop(sheetCtx);
-              },
-              child: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text('Save Contact')),
-            ),
+    showGlassSheet(
+      context,
+      title: 'New Contact',
+      scrollable: true,
+      children: [
+        TextField(
+            controller: nameCtrl,
+            decoration: const InputDecoration(labelText: 'Full name')),
+        const SizedBox(height: 10),
+        TextField(
+            controller: phoneCtrl,
+            keyboardType: TextInputType.phone,
+            decoration:
+                const InputDecoration(labelText: 'Phone number')),
+        const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: context.cAccent,
+                  foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12))),
+            onPressed: () {
+              if (nameCtrl.text.trim().isEmpty ||
+                  phoneCtrl.text.trim().isEmpty) {
+                return;
+              }
+              data.upsertContact(ContactModel(
+                id: 'ct${DateTime.now().microsecondsSinceEpoch}',
+                name: nameCtrl.text.trim(),
+                phone: phoneCtrl.text.trim(),
+                avatarColor: kAccentDarkBlueSoft,
+              ));
+              Navigator.of(context).maybePop();
+            },
+            child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('Save Contact')),
           ),
-        ]),
-      ),
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: data,
-      builder: (context, _) {
-        final detection = data.whatsAppDetectionEnabled;
-        var list = data.contacts
-            .where((c) =>
-                c.name.toLowerCase().contains(query.toLowerCase()) ||
-                c.phone.contains(query))
-            .toList();
-        if (onlyFavorites) list = list.where((c) => c.favorite).toList();
-        list.sort((a, b) =>
-            a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+        title: Text('Contacts',
+            style: TextStyle(
+                fontWeight: FontWeight.w800, color: context.cTxt)),
+        actions: [
+          IconButton(
+            icon: Icon(onlyFavorites
+                ? Icons.star_rounded
+                : Icons.star_outline_rounded,
+                color: context.cTxt),
+            onPressed: () => setState(() => onlyFavorites = !onlyFavorites),
+          ),
+        ],
+      ),
+      floatingActionButton: GlassFab(
+        onPressed: _showAddContact,
+        icon: Icons.person_add_rounded,
+      ),
+      body: ValueListenableBuilder<int>(
+        valueListenable: data.revision,
+        builder: (context, rev, _) {
+          final detection = data.whatsAppDetectionEnabled;
+          final list = _visibleContacts(rev);
+          final itemCount = 2 + (list.isEmpty ? 1 : list.length);
 
-        return Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: AppBar(
-            title: Text('Contacts',
-                style: TextStyle(
-                    fontWeight: FontWeight.w800, color: context.cTxt)),
-            actions: [
-              IconButton(
-                icon: Icon(onlyFavorites
-                    ? Icons.star_rounded
-                    : Icons.star_outline_rounded,
-                    color: context.cTxt),
-                onPressed: () => setState(() => onlyFavorites = !onlyFavorites),
-              ),
-            ],
-          ),
-          floatingActionButton: GlassFab(
-            onPressed: () => _showAddContact(context),
-            icon: Icons.person_add_rounded,
-          ),
-          body: RefreshIndicator(
+          return RefreshIndicator(
             color: context.cTxt,
             onRefresh: _resync,
-            child: ListView(
+            child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
-              children: [
-                GlassSearchField(
-                    hint: 'Search contacts or numbers…',
-                    onChanged: (v) => setState(() => query = v)),
-                const SectionLabel('All Contacts',
-                    icon: Icons.contacts_rounded),
-                if (list.isEmpty)
-                  Padding(
+              itemCount: itemCount,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return GlassSearchField(
+                      hint: 'Search contacts or numbers…',
+                      onChanged: (v) => setState(() => query = v));
+                }
+                if (index == 1) {
+                  return const SectionLabel('All Contacts',
+                      icon: Icons.contacts_rounded);
+                }
+                if (list.isEmpty) {
+                  return Padding(
                     padding: const EdgeInsets.only(top: 60),
                     child: Column(children: [
                       Icon(Icons.contacts_outlined,
@@ -158,16 +179,17 @@ class _ContactsScreenState extends State<ContactsScreen> {
                             height: 1.5),
                       ),
                     ]),
-                  ),
-                ...list.map((c) {
-                final wa =
-                    SmsPlatformBridge.whatsAppAvailability(c.phone,
-                        detectionEnabled: detection);
+                  );
+                }
+
+                final c = list[index - 2];
+                final wa = SmsPlatformBridge.whatsAppAvailability(c.phone,
+                    detectionEnabled: detection);
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: GlassCard(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
                     onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -204,7 +226,8 @@ class _ContactsScreenState extends State<ContactsScreen> {
                         ),
                         if (wa != null)
                           Icon(Icons.circle,
-                              size: 8, color: wa ? kSuccessGreen : Colors.black26),
+                              size: 8,
+                              color: wa ? kSuccessGreen : context.cFaint),
                         const SizedBox(width: 8),
                         IconButton(
                           icon: Icon(Icons.sms_rounded,
@@ -215,12 +238,11 @@ class _ContactsScreenState extends State<ContactsScreen> {
                     ),
                   ),
                 );
-              }),
-              ],
+              },
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

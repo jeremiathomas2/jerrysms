@@ -18,51 +18,56 @@ class _ArchivedScreenState extends State<ArchivedScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: data,
-      builder: (context, _) {
-        final list =
-            data.conversations.where((c) => c.archived && !c.blocked).toList();
-        return Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: AppBar(
-              title: Text('Archived',
-                  style: TextStyle(
-                      color: context.cTxt, fontWeight: FontWeight.w800))),
-          body: list.isEmpty
-              ? Center(
-                  child: Text('No archived conversations',
-                      style:
-                          TextStyle(color: context.cSoft)))
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 30),
-                  children: list
-                      .map((c) => Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: GlassCard(
-                              child: Row(children: [
-                                avatarFor(c.contactName, c.avatarColor,
-                                    saved: c.isSaved),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                    child: Text(c.contactName,
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            color: context.cTxt))),
-                                TextButton(
-                                  onPressed: () {
-                                    c.archived = false;
-                                    data.persistConversation(c).then(
-                                        (_) => data.broadcast());
-                                  },
-                                  child: Text('Unarchive'),
-                                ),
-                              ]),
-                            ),
-                          ))
-                      .toList()),
-        );
-      },
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+          title: Text('Archived',
+              style: TextStyle(
+                  color: context.cTxt, fontWeight: FontWeight.w800))),
+      body: ValueListenableBuilder<int>(
+        valueListenable: data.revision,
+        builder: (context, _, _) {
+          final list = data.conversations
+              .where((c) => c.archived && !c.blocked)
+              .toList();
+          if (list.isEmpty) {
+            return Center(
+                child: Text('No archived conversations',
+                    style: TextStyle(color: context.cSoft)));
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 30),
+            itemCount: list.length,
+            itemBuilder: (context, index) {
+              final c = list[index];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: GlassCard(
+                  child: Row(children: [
+                    avatarFor(data.conversationTitle(c), c.avatarColor,
+                        saved: data.conversationIsSaved(c)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Text(data.conversationTitle(c),
+                            style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: context.cTxt))),
+                    TextButton(
+                      onPressed: () {
+                        c.archived = false;
+                        data
+                            .persistConversation(c)
+                            .then((_) => data.broadcast());
+                      },
+                      child: const Text('Unarchive'),
+                    ),
+                  ]),
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }

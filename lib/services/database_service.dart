@@ -11,7 +11,7 @@ class DatabaseService {
   DatabaseService._internal();
   static final DatabaseService instance = DatabaseService._internal();
 
-  static const int _version = 2;
+  static const int _version = 4;
   static const String _fileName = 'jerry_sms.db';
 
   Database? _db;
@@ -26,11 +26,26 @@ class DatabaseService {
         version: _version,
         onCreate: _onCreate,
         onUpgrade: _onUpgrade,
+        onOpen: _onOpen,
       );
     } catch (_) {
       // Unsupported platform or storage failure → memory-only mode.
       _db = null;
     }
+  }
+
+  /// Ensure cheap indexes exist on databases created by earlier versions too.
+  Future<void> _onOpen(Database db) async {
+    final batch = db.batch();
+    batch.execute(
+        'CREATE INDEX IF NOT EXISTS idx_conversations_pinned ON conversations(pinned)');
+    batch.execute(
+        'CREATE INDEX IF NOT EXISTS idx_conversations_archived ON conversations(archived)');
+    batch.execute(
+        'CREATE INDEX IF NOT EXISTS idx_conversations_blocked ON conversations(blocked)');
+    batch.execute(
+        'CREATE INDEX IF NOT EXISTS idx_campaigns_date ON campaigns(date)');
+    await batch.commit(noResult: true);
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -67,7 +82,11 @@ class DatabaseService {
         status TEXT NOT NULL,
         timestamp INTEGER NOT NULL,
         sim_label TEXT NOT NULL DEFAULT 'SIM 1',
-        read INTEGER NOT NULL DEFAULT 1
+        read INTEGER NOT NULL DEFAULT 1,
+        reply_to_id TEXT,
+        reply_preview TEXT,
+        reactions TEXT NOT NULL DEFAULT '',
+        starred INTEGER NOT NULL DEFAULT 0
       )''');
     batch.execute(
         'CREATE INDEX idx_messages_conversation ON messages(conversation_id)');
@@ -137,7 +156,28 @@ class DatabaseService {
       }
       await batch.commit(noResult: true);
       await _onCreate(db, newVersion);
+      return;
     }
+    // v2 -> v3: reply threading + emoji reactions on messages.
+    if (oldVersion < 3) {
+      await _addColumnIfMissing(db, 'messages', 'reply_to_id', 'TEXT');
+      await _addColumnIfMissing(db, 'messages', 'reply_preview', 'TEXT');
+      await _addColumnIfMissing(
+          db, 'messages', 'reactions', "TEXT NOT NULL DEFAULT ''");
+    }
+    // v3 -> v4: per-message starred flag (bulk select → Star).
+    if (oldVersion < 4) {
+      await _addColumnIfMissing(
+          db, 'messages', 'starred', 'INTEGER NOT NULL DEFAULT 0');
+    }
+  }
+
+  Future<void> _addColumnIfMissing(
+      Database db, String table, String column, String definition) async {
+    final info = await db.rawQuery('PRAGMA table_info($table)');
+    final exists = info.any((row) => row['name'] == column);
+    if (exists) return;
+    await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
   }
 
   // ---------------------------------------------------------------- loading
@@ -150,15 +190,27 @@ class DatabaseService {
   }
 
   Future<Map<String, List<Map<String, Object?>>>> loadAll() async {
+    // Independent reads can overlap; sqflite serializes on its background
+    // isolate but this avoids eight round-trip waits in sequence.
+    final results = await Future.wait([
+      query('contacts'),
+      query('conversations'),
+      query('messages', orderBy: 'timestamp ASC'),
+      query('groups'),
+      query('group_members'),
+      query('campaigns', orderBy: 'date DESC'),
+      query('scheduled_messages', orderBy: 'when_at ASC'),
+      query('blocked_numbers'),
+    ]);
     return {
-      'contacts': await query('contacts'),
-      'conversations': await query('conversations'),
-      'messages': await query('messages', orderBy: 'timestamp ASC'),
-      'groups': await query('groups'),
-      'group_members': await query('group_members'),
-      'campaigns': await query('campaigns', orderBy: 'date DESC'),
-      'scheduled_messages': await query('scheduled_messages', orderBy: 'when_at ASC'),
-      'blocked_numbers': await query('blocked_numbers'),
+      'contacts': results[0],
+      'conversations': results[1],
+      'messages': results[2],
+      'groups': results[3],
+      'group_members': results[4],
+      'campaigns': results[5],
+      'scheduled_messages': results[6],
+      'blocked_numbers': results[7],
     };
   }
 

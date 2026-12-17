@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches SplashScreen's background (kAccentDarkBlue) so the native
+         launch window blends seamlessly into the Flutter splash. -->
+    <color name="splash_background">#0B1D3A</color>
+</resources>

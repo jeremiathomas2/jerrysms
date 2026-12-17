@@ -28,5 +28,11 @@ class PermissionService {
   static Future<bool> get hasNotifications async =>
       Permission.notification.isGranted;
 
-  static Future<void> openSystemSettings() => openAppSettings();
+  static Future<void> openSystemSettings() async {
+    try {
+      await openAppSettings();
+    } catch (_) {
+      // Unsupported on some desktop platforms — no-op.
+    }
+  }
 }

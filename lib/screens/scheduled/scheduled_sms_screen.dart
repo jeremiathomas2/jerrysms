@@ -9,6 +9,7 @@ import '../../theme/app_colors.dart';
 import '../../widgets/common_widgets.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/glass_sheet.dart';
+import '../../widgets/glass_sheet_route.dart';
 
 class ScheduledSmsScreen extends StatefulWidget {
   const ScheduledSmsScreen({super.key});
@@ -40,15 +41,13 @@ class _ScheduledSmsScreenState extends State<ScheduledSmsScreen> {
     final recipCtrl = TextEditingController();
     final msgCtrl = TextEditingController();
     DateTime when = DateTime.now().add(const Duration(hours: 1));
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
+    showGlassSheetRoute<void>(
+      context,
       builder: (sheetCtx) => StatefulBuilder(
-        builder: (sheetCtx, setSheet) => Padding(
-          padding:
-              EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-          child: GlassSheet(title: 'Schedule SMS', children: [
+        builder: (sheetCtx, setSheet) => GlassSheet(
+          title: 'Schedule SMS',
+          scrollable: true,
+          children: [
             TextField(
                 controller: recipCtrl,
                 decoration: const InputDecoration(
@@ -110,7 +109,7 @@ class _ScheduledSmsScreenState extends State<ScheduledSmsScreen> {
                     child: Text('Schedule')),
               ),
             ),
-          ]),
+          ],
         ),
       ),
     );
@@ -118,74 +117,70 @@ class _ScheduledSmsScreenState extends State<ScheduledSmsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: data,
-      builder: (context, _) {
-        final items = List.of(data.scheduledMessages)
-          ..sort((a, b) => a.when.compareTo(b.when));
-        return Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: AppBar(
-              title: Text('Scheduled SMS',
-                  style: TextStyle(
-                      color: context.cTxt, fontWeight: FontWeight.w800))),
-          floatingActionButton: GlassFab(
-            onPressed: _createSchedule,
-            icon: Icons.add_alarm_rounded,
-          ),
-          body: items.isEmpty
-              ? Center(
-                  child: Text('No scheduled messages',
-                      style:
-                          TextStyle(color: context.cSoft)))
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 30),
-                  children: items
-                      .map((it) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: GlassCard(
-                              child: Row(children: [
-                                Icon(
-                                    it.when.isBefore(DateTime.now())
-                                        ? Icons.schedule_rounded
-                                        : Icons.schedule_send_rounded,
-                                    color: context.cTxt),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(it.recipient,
-                                            style: TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                                color: context.cTxt)),
-                                        Text(it.message,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                                fontSize: 12.5,
-                                                color: Colors.black
-                                                    .withValues(alpha: 0.54))),
-                                        Text(
-                                            '${it.when.day}/${it.when.month}/${it.when.year} · ${formatClock(it.when)}',
-                                            style: TextStyle(
-                                                fontSize: 11,
-                                                color: Colors.black
-                                                    .withValues(alpha: 0.38))),
-                                      ]),
-                                ),
-                                IconButton(
-                                    icon: Icon(Icons.close_rounded,
-                                        color: kFailRed),
-                                    onPressed: () =>
-                                        data.deleteScheduled(it.id)),
-                              ]),
-                            ),
-                          ))
-                      .toList()),
-        );
-      },
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+          title: Text('Scheduled SMS',
+              style: TextStyle(
+                  color: context.cTxt, fontWeight: FontWeight.w800))),
+      floatingActionButton: GlassFab(
+        onPressed: _createSchedule,
+        icon: Icons.add_alarm_rounded,
+      ),
+      body: ValueListenableBuilder<int>(
+        valueListenable: data.revision,
+        builder: (context, _, _) {
+          final items = List.of(data.scheduledMessages)
+            ..sort((a, b) => a.when.compareTo(b.when));
+          if (items.isEmpty) {
+            return Center(
+                child: Text('No scheduled messages',
+                    style: TextStyle(color: context.cSoft)));
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 30),
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final it = items[index];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: GlassCard(
+                  child: Row(children: [
+                    Icon(
+                        it.when.isBefore(DateTime.now())
+                            ? Icons.schedule_rounded
+                            : Icons.schedule_send_rounded,
+                        color: context.cTxt),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(it.recipient,
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: context.cTxt)),
+                            Text(it.message,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    fontSize: 12.5, color: context.cSoft)),
+                            Text(
+                                '${it.when.day}/${it.when.month}/${it.when.year} · ${formatClock(it.when)}',
+                                style: TextStyle(
+                                    fontSize: 11, color: context.cFaint)),
+                          ]),
+                    ),
+                    IconButton(
+                        icon: const Icon(Icons.close_rounded, color: kFailRed),
+                        onPressed: () => data.deleteScheduled(it.id)),
+                  ]),
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }

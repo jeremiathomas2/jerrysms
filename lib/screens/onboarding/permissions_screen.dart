@@ -1,11 +1,13 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:async';
+
+import 'package:flutter/material.dart';
 
 import '../../theme/adaptive.dart';
 
 import '../../services/app_data.dart';
 import '../../services/permission_service.dart';
 import '../../theme/app_colors.dart';
-import 'splash_screen.dart';
+import '../app_root.dart';
 
 class PermissionsScreen extends StatefulWidget {
   const PermissionsScreen({super.key});
@@ -143,7 +145,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                     onPressed: _enterApp,
                     child: Text('Not now',
                         style: TextStyle(
-                            color: kAccentDarkBlue.o(0.55),
+                            color: context.cSoft,
                             fontWeight: FontWeight.w600)),
                   ),
                 ),
@@ -155,14 +157,14 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
     );
   }
 
-  Future<void> _enterApp() async {
+  void _enterApp() {
     final data = AppData.instance;
     final navigator = Navigator.of(context);
-    data.update(onboardingDone: true);
-    await data.syncDeviceContacts(force: true);
-    // Show the branded splash once more, then land on Messages.
+    unawaited(data.update(onboardingDone: true));
+    // Import in the background; never block the first usable screen.
+    unawaited(data.syncDeviceContacts(force: true));
     navigator.pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const SplashScreen(goHome: true)),
+      MaterialPageRoute(builder: (_) => const AppRoot()),
       (_) => false,
     );
   }
@@ -186,14 +188,15 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: Colors.white.o(0.7)),
+              border: Border.all(
+                  color: context.isDark ? Colors.white.o(0.14) : Colors.white.o(0.7)),
             ),
             child: Row(children: [
               CircleAvatar(
                 radius: 22,
-                backgroundColor: (granted ? kSuccessGreen : kAccentDarkBlue).o(0.12),
+                backgroundColor: (granted ? kSuccessGreen : context.cAccent).o(0.12),
                 child: Icon(icon,
-                    color: granted ? kSuccessGreen : kAccentDarkBlue, size: 21),
+                    color: granted ? kSuccessGreen : context.cAccent, size: 21),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -222,8 +225,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                 ),
                 child: Icon(
                   granted ? Icons.check_rounded : Icons.chevron_right_rounded,
-                  color:
-                      granted ? Colors.white : (context.isDark ? kTextDark : Colors.white),
+                  color: granted ? Colors.white : context.cTxt,
                   size: 18,
                 ),
               ),

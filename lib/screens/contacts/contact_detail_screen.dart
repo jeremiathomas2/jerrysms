@@ -81,9 +81,6 @@ class _ContactDetailScreenState extends State<ContactDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final detection = data.whatsAppDetectionEnabled;
-    final wa = SmsPlatformBridge.whatsAppAvailability(contact.phone,
-        detectionEnabled: detection);
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
@@ -105,9 +102,9 @@ class _ContactDetailScreenState extends State<ContactDetailScreen> {
           ),
         ],
       ),
-      body: AnimatedBuilder(
-        animation: data,
-        builder: (context, _) {
+      body: ValueListenableBuilder<int>(
+        valueListenable: data.revision,
+        builder: (context, _, _) {
           final stillExists =
               data.contacts.any((c) => c.id == widget.contactId);
           if (!stillExists) {
@@ -117,92 +114,112 @@ class _ContactDetailScreenState extends State<ContactDetailScreen> {
             });
             return const SizedBox.shrink();
           }
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
-            children: [
-              Center(
-                child: Column(children: [
-                  avatarFor(contact.name, contact.avatarColor, radius: 44),
-                  const SizedBox(height: 10),
-                  Text(contact.name,
-                      style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: context.cTxt)),
-                  Text(contact.phone,
-                      style: TextStyle(color: context.cSoft)),
-                  const SizedBox(height: 4),
-                  if (wa != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 3),
-                       decoration: BoxDecoration(
-                           color:
-                               (wa ? kSuccessGreen : context.cFaint).o(0.16),
-                           borderRadius: BorderRadius.circular(20)),
-                       child: Text(
-                           wa ? 'WhatsApp available' : 'WhatsApp unavailable',
-                           style: TextStyle(
-                               fontSize: 11,
-                               color:
-                                   wa ? kSuccessGreen : context.cSoft)),
-                    )
-                  else
-                    Text('WhatsApp status: Unknown',
-                        style: TextStyle(fontSize: 11, color: context.cFaint)),
-                ]),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  _actionButton(Icons.sms_rounded, 'SMS', _openSms),
-                  _actionButton(Icons.call_rounded, 'Call', () {
-                    showGlassSnack(context, 'Calling ${contact.phone}…',
-                        icon: Icons.call_rounded);
-                  }),
-                  if (wa == true)
-                    _actionButton(Icons.chat_rounded, 'WhatsApp', () {
-                      showGlassSnack(context, 'Opening WhatsApp…',
-                          icon: Icons.chat_rounded);
+          final detection = data.whatsAppDetectionEnabled;
+          final wa = SmsPlatformBridge.whatsAppAvailability(contact.phone,
+              detectionEnabled: detection);
+
+          Widget buildItem(int index) {
+            switch (index) {
+              case 0:
+                return Center(
+                  child: Column(children: [
+                    avatarFor(contact.name, contact.avatarColor, radius: 44),
+                    const SizedBox(height: 10),
+                    Text(contact.name,
+                        style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: context.cTxt)),
+                    Text(contact.phone,
+                        style: TextStyle(color: context.cSoft)),
+                    const SizedBox(height: 4),
+                    if (wa != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 3),
+                        decoration: BoxDecoration(
+                            color:
+                                (wa ? kSuccessGreen : context.cFaint).o(0.16),
+                            borderRadius: BorderRadius.circular(20)),
+                        child: Text(
+                            wa
+                                ? 'WhatsApp available'
+                                : 'WhatsApp unavailable',
+                            style: TextStyle(
+                                fontSize: 11,
+                                color: wa ? kSuccessGreen : context.cSoft)),
+                      )
+                    else
+                      Text('WhatsApp status: Unknown',
+                          style:
+                              TextStyle(fontSize: 11, color: context.cFaint)),
+                  ]),
+                );
+              case 1:
+                return const SizedBox(height: 20);
+              case 2:
+                return Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _actionButton(Icons.sms_rounded, 'SMS', _openSms),
+                    _actionButton(Icons.call_rounded, 'Call', () {
+                      showGlassSnack(context, 'Calling ${contact.phone}…',
+                          icon: Icons.call_rounded);
                     }),
-                  _actionButton(
-                      Icons.group_add_rounded, 'To Group', _pickGroup),
-                ],
-              ),
-              const SectionLabel('Details', icon: Icons.info_outline_rounded),
-              GlassCard(
-                child: Column(children: [
-                  ListTile(
+                    if (wa == true)
+                      _actionButton(Icons.chat_rounded, 'WhatsApp', () {
+                        showGlassSnack(context, 'Opening WhatsApp…',
+                            icon: Icons.chat_rounded);
+                      }),
+                    _actionButton(
+                        Icons.group_add_rounded, 'To Group', _pickGroup),
+                  ],
+                );
+              case 3:
+                return const SectionLabel('Details',
+                    icon: Icons.info_outline_rounded);
+              case 4:
+                return GlassCard(
+                  child: Column(children: [
+                    ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading:
+                            Icon(Icons.phone_rounded, color: context.cTxt),
+                        title: Text(contact.phone),
+                        subtitle: Text('Mobile')),
+                    ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.phone_rounded,
-                          color: context.cTxt),
-                      title: Text(contact.phone),
-                      subtitle: Text('Mobile')),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.badge_rounded,
-                        color: context.cTxt),
-                    title: Text(contact.saved
-                        ? 'Saved contact'
-                        : 'Unsaved number'),
-                  ),
-                ]),
-              ),
-              const SizedBox(height: 14),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: kFailRed,
-                    side: const BorderSide(color: kFailRed)),
-                onPressed: () async {
-                  final navigator = Navigator.of(context);
-                  await data.deleteContact(contact.id);
-                  if (mounted && navigator.canPop()) navigator.pop();
-                },
-                icon: Icon(Icons.delete_outline_rounded),
-                label: Text('Delete Contact'),
-              ),
-            ],
+                      leading:
+                          Icon(Icons.badge_rounded, color: context.cTxt),
+                      title: Text(contact.saved
+                          ? 'Saved contact'
+                          : 'Unsaved number'),
+                    ),
+                  ]),
+                );
+              case 5:
+                return const SizedBox(height: 14);
+              case 6:
+              default:
+                return OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: kFailRed,
+                      side: const BorderSide(color: kFailRed)),
+                  onPressed: () async {
+                    final navigator = Navigator.of(context);
+                    await data.deleteContact(contact.id);
+                    if (mounted && navigator.canPop()) navigator.pop();
+                  },
+                  icon: Icon(Icons.delete_outline_rounded),
+                  label: Text('Delete Contact'),
+                );
+            }
+          }
+
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
+            itemCount: 7,
+            itemBuilder: (context, index) => buildItem(index),
           );
         },
       ),

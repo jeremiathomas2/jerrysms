@@ -38,77 +38,77 @@ class _CampaignHistoryScreenState extends State<CampaignHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: data,
-      builder: (context, _) {
-        return Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: AppBar(
-              title: Text('Campaign History',
-                  style: TextStyle(
-                      color: context.cTxt, fontWeight: FontWeight.w800))),
-          body: data.campaigns.isEmpty
-              ? Center(
-                  child: Text('No campaigns yet',
-                      style:
-                          TextStyle(color: context.cSoft)))
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 30),
-                  children: data.campaigns.map((c) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: GlassCard(
-                        onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) =>
-                                    CampaignDetailScreen(campaignId: c.id))),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(children: [
-                              Expanded(
-                                  child: Text(c.name,
-                                      style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          color: context.cTxt,
-                                          fontSize: 15))),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                    color:
-                                        _statusColor(c.status).o(0.14),
-                                    borderRadius:
-                                        BorderRadius.circular(20)),
-                                child: Text(_statusText(c.status),
-                                    style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: _statusColor(c.status))),
-                              ),
-                            ]),
-                            const SizedBox(height: 4),
-                            Text(c.message,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+          title: Text('Campaign History',
+              style: TextStyle(
+                  color: context.cTxt, fontWeight: FontWeight.w800))),
+      body: ValueListenableBuilder<int>(
+        valueListenable: data.revision,
+        builder: (context, _, _) {
+          if (data.campaigns.isEmpty) {
+            return Center(
+                child: Text('No campaigns yet',
+                    style: TextStyle(color: context.cSoft)));
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 30),
+            itemCount: data.campaigns.length,
+            itemBuilder: (context, index) {
+              final c = data.campaigns[index];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: GlassCard(
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              CampaignDetailScreen(campaignId: c.id))),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        Expanded(
+                            child: Text(c.name,
                                 style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: context.cSoft)),
-                            const SizedBox(height: 8),
-                            Row(children: [
-                              _miniStat('Recipients', c.recipients),
-                              _miniStat('Sent', c.sent),
-                              _miniStat('Delivered', c.delivered),
-                              _miniStat('Failed', c.failed),
-                            ]),
-                          ],
+                                    fontWeight: FontWeight.w800,
+                                    color: context.cTxt,
+                                    fontSize: 15))),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                              color: _statusColor(c.status).o(0.14),
+                              borderRadius: BorderRadius.circular(20)),
+                          child: Text(_statusText(c.status),
+                              style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _statusColor(c.status))),
                         ),
-                      ),
-                    );
-                  }).toList()),
-        );
-      },
+                      ]),
+                      const SizedBox(height: 4),
+                      Text(c.message,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 12.5, color: context.cSoft)),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        _miniStat('Recipients', c.recipients),
+                        _miniStat('Sent', c.sent),
+                        _miniStat('Delivered', c.delivered),
+                        _miniStat('Failed', c.failed),
+                      ]),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 
@@ -120,8 +120,7 @@ class _CampaignHistoryScreenState extends State<CampaignHistoryScreen> {
                   color: context.cTxt,
                   fontSize: 13)),
           Text(label,
-              style:
-                  TextStyle(fontSize: 9.5, color: context.cFaint)),
+              style: TextStyle(fontSize: 9.5, color: context.cFaint)),
         ]),
       );
 }

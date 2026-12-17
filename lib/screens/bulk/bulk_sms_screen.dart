@@ -129,25 +129,32 @@ class _BulkSmsScreenState extends State<BulkSmsScreen> {
           child: GlassCard(
             radius: 24,
             opacity: 0.9,
-            child: ListView(
-              controller: scrollCtrl,
-              children: [
-                Text('Recipient Summary',
+            child: Builder(builder: (context) {
+              final gids = selectedGroupIds.toList();
+              final headerBuilders = <Widget Function()>[
+                () => Text('Recipient Summary',
                     style: TextStyle(
                         fontWeight: FontWeight.w800,
                         color: context.cTxt,
                         fontSize: 16)),
-                const SizedBox(height: 12),
-                _summaryRow('Recipients', '${s.total}'),
-                _summaryRow('Saved Contacts', '${s.saved}'),
-                _summaryRow('Unsaved Numbers', '${s.unsaved}'),
-                _summaryRow('Duplicates Removed', '${s.duplicatesRemoved}'),
-                _summaryRow('Invalid Numbers', '${s.invalid}'),
-                const SizedBox(height: 12),
-                const Divider(),
-                ...selectedGroupIds.map((gid) {
-                  final g =
-                      data.groups.firstWhere((x) => x.id == gid);
+                () => const SizedBox(height: 12),
+                () => _summaryRow('Recipients', '${s.total}'),
+                () => _summaryRow('Saved Contacts', '${s.saved}'),
+                () => _summaryRow('Unsaved Numbers', '${s.unsaved}'),
+                () => _summaryRow('Duplicates Removed', '${s.duplicatesRemoved}'),
+                () => _summaryRow('Invalid Numbers', '${s.invalid}'),
+                () => const SizedBox(height: 12),
+                () => const Divider(),
+              ];
+              return ListView.builder(
+                controller: scrollCtrl,
+                itemCount: headerBuilders.length + gids.length,
+                itemBuilder: (context, index) {
+                  if (index < headerBuilders.length) {
+                    return headerBuilders[index]();
+                  }
+                  final gid = gids[index - headerBuilders.length];
+                  final g = data.groups.firstWhere((x) => x.id == gid);
                   return ExpansionTile(
                     title: Text(g.name,
                         style: TextStyle(
@@ -160,9 +167,9 @@ class _BulkSmsScreenState extends State<BulkSmsScreen> {
                             subtitle: Text(m.phone)))
                         .toList(),
                   );
-                }),
-              ],
-            ),
+                },
+              );
+            }),
           ),
         ),
       ),
@@ -211,7 +218,7 @@ class _BulkSmsScreenState extends State<BulkSmsScreen> {
     final numbers = s.byNumber.keys.toList();
     final campaign = CampaignModel(
       id: 'cm${DateTime.now().microsecondsSinceEpoch}',
-      name: text.length > 24 ? '${text.substring(0, 24)}…' : (text.isEmpty ? 'Bulk Campaign' : text),
+      name: text.length > 24 ? '${text.substring(0, 24)}.' : (text.isEmpty ? 'Bulk Campaign' : text),
       message: text,
       date: DateTime.now(),
       recipients: s.total,
@@ -232,9 +239,7 @@ class _BulkSmsScreenState extends State<BulkSmsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = summary;
     final segs = smsSegmentCount(_msgCtrl.text);
-    final estimatedUnits = s.total * (segs == 0 ? 1 : segs);
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -251,162 +256,170 @@ class _BulkSmsScreenState extends State<BulkSmsScreen> {
           ),
         ],
       ),
-      body: AnimatedBuilder(
-        animation: data,
-        builder: (context, _) {
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 30),
-            children: [
-              GlassCard(
-                child: Row(
-                  children: [
-                    Icon(Icons.groups_2_rounded, color: context.cTxt),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text('Recipients: ${s.total}',
-                          style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16,
-                              color: context.cTxt)),
-                    ),
-                  ],
-                ),
-              ),
-              const SectionLabel('Select Groups', icon: Icons.groups_rounded),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: data.groups.map((g) {
-                  final sel = selectedGroupIds.contains(g.id);
-                  return FilterChip(
-                    selected: sel,
-                    label: Text('${g.name} (${g.members.length})'),
-                    selectedColor: context.cAccent,
-                    labelStyle: TextStyle(
-                        color: sel ? Colors.white : context.cAccent,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12.5),
-                    backgroundColor: context.cSurface.o(0.6),
-                    checkmarkColor: Colors.white,
-                    onSelected: (v) => setState(() =>
-                        v ? selectedGroupIds.add(g.id) : selectedGroupIds.remove(g.id)),
-                  );
-                }).toList(),
-              ),
-              const SectionLabel('Additional Numbers',
-                  icon: Icons.dialpad_rounded),
-              GlassCard(
-                child: Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _manualCtrl,
-                      keyboardType: TextInputType.phone,
-                      decoration: const InputDecoration(
-                          hintText: '+255 7XX XXX XXX',
-                          border: InputBorder.none,
-                          isCollapsed: true),
-                      onSubmitted: _addManual,
-                    ),
-                  ),
-                  IconButton(
-                      icon: Icon(Icons.add_circle_rounded,
-                          color: context.cTxt),
-                      onPressed: () => _addManual(_manualCtrl.text)),
-                ]),
-              ),
-              if (manualNumbers.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: manualNumbers
-                        .map((n) => Chip(
-                              label:
-                                  Text(n, style: TextStyle(fontSize: 12)),
-                              onDeleted: () =>
-                                  setState(() => manualNumbers.remove(n)),
-                              backgroundColor: Colors.white.o(0.7),
-                            ))
-                        .toList(),
+      body: ValueListenableBuilder<int>(
+        valueListenable: data.revision,
+        builder: (context, _, _) {
+          final s = summary;
+          final estimatedUnits = s.total * (segs == 0 ? 1 : segs);
+          final itemBuilders = <Widget Function()>[
+            () => GlassCard(
+                  child: Row(
+                    children: [
+                      Icon(Icons.groups_2_rounded, color: context.cTxt),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text('Recipients: ${s.total}',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 16,
+                                color: context.cTxt)),
+                      ),
+                    ],
                   ),
                 ),
-              const SectionLabel('Message', icon: Icons.message_rounded),
-              GlassCard(
-                child: TextField(
-                  controller: _msgCtrl,
-                  maxLines: 5,
-                  minLines: 3,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                      hintText: 'Type your bulk message…',
-                      border: InputBorder.none),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Characters: ${_msgCtrl.text.length}   SMS: $segs',
-                      style:
-                          TextStyle(fontSize: 12, color: context.cSoft)),
-                  Text('Est. units: $estimatedUnits',
-                      style: TextStyle(
-                          fontSize: 12,
-                          color: context.cTxt,
-                          fontWeight: FontWeight.w700)),
-                ],
-              ),
-              const SectionLabel('SIM', icon: Icons.sim_card_rounded),
-              Row(
-                children: SmsPlatformBridge.availableSims.map((simOption) {
-                  final sel = sim?.id == simOption.id;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
+            () => const SectionLabel('Select Groups', icon: Icons.groups_rounded),
+            () => Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: data.groups.map((g) {
+                    final sel = selectedGroupIds.contains(g.id);
+                    return FilterChip(
                       selected: sel,
-                      label: Text('${simOption.label} — ${simOption.carrierName}'),
+                      label: Text('${g.name} (${g.members.length})'),
                       selectedColor: context.cAccent,
                       labelStyle: TextStyle(
                           color: sel ? Colors.white : context.cAccent,
                           fontWeight: FontWeight.w600,
-                          fontSize: 12),
+                          fontSize: 12.5),
                       backgroundColor: context.cSurface.o(0.6),
-                      onSelected: (_) => setState(() => sim = simOption),
-                    ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 20),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: context.cAccent,
-                    side: BorderSide(color: context.cTxt),
-                    padding: const EdgeInsets.symmetric(vertical: 13)),
-                onPressed:
-                    s.total == 0 ? null : () => _reviewRecipients(s),
-                icon: Icon(Icons.fact_check_outlined),
-                label: Text('Review Recipients'),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: context.cAccent,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14))),
-                  onPressed: (s.total == 0 || _msgCtrl.text.trim().isEmpty)
-                      ? null
-                      : () => _attemptSend(s),
-                  icon: Icon(Icons.send_rounded),
-                  label: Text('Send Bulk SMS  (${s.total})',
-                      style: TextStyle(fontWeight: FontWeight.w800)),
+                      checkmarkColor: Colors.white,
+                      onSelected: (v) => setState(() => v
+                          ? selectedGroupIds.add(g.id)
+                          : selectedGroupIds.remove(g.id)),
+                    );
+                  }).toList(),
                 ),
-              ),
-            ],
+            () => const SectionLabel('Additional Numbers',
+                icon: Icons.dialpad_rounded),
+            () => GlassCard(
+                  child: Row(children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _manualCtrl,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                            hintText: '+255 7XX XXX XXX',
+                            border: InputBorder.none,
+                            isCollapsed: true),
+                        onSubmitted: _addManual,
+                      ),
+                    ),
+                    IconButton(
+                        icon: Icon(Icons.add_circle_rounded,
+                            color: context.cTxt),
+                        onPressed: () => _addManual(_manualCtrl.text)),
+                  ]),
+                ),
+            if (manualNumbers.isNotEmpty)
+              () => Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: manualNumbers
+                          .map((n) => Chip(
+                                label: Text(n,
+                                    style: TextStyle(
+                                        fontSize: 12, color: context.cTxt)),
+                                onDeleted: () => setState(
+                                    () => manualNumbers.remove(n)),
+                                backgroundColor: context.cSurface.o(0.7),
+                              ))
+                          .toList(),
+                    ),
+                  ),
+            () => const SectionLabel('Message', icon: Icons.message_rounded),
+            () => GlassCard(
+                  child: TextField(
+                    controller: _msgCtrl,
+                    maxLines: 5,
+                    minLines: 3,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                        hintText: 'Type your bulk message.',
+                        border: InputBorder.none),
+                  ),
+                ),
+            () => const SizedBox(height: 6),
+            () => Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Characters: ${_msgCtrl.text.length}   SMS: $segs',
+                        style:
+                            TextStyle(fontSize: 12, color: context.cSoft)),
+                    Text('Est. units: $estimatedUnits',
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: context.cTxt,
+                            fontWeight: FontWeight.w700)),
+                  ],
+                ),
+            () => const SectionLabel('SIM', icon: Icons.sim_card_rounded),
+            () => Row(
+                  children: SmsPlatformBridge.availableSims.map((simOption) {
+                    final sel = sim?.id == simOption.id;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        selected: sel,
+                        label: Text(
+                            '${simOption.label} - ${simOption.carrierName}'),
+                        selectedColor: context.cAccent,
+                        labelStyle: TextStyle(
+                            color: sel ? Colors.white : context.cAccent,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12),
+                        backgroundColor: context.cSurface.o(0.6),
+                        onSelected: (_) => setState(() => sim = simOption),
+                      ),
+                    );
+                  }).toList(),
+                ),
+            () => const SizedBox(height: 20),
+            () => OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: context.cAccent,
+                      side: BorderSide(color: context.cTxt),
+                      padding: const EdgeInsets.symmetric(vertical: 13)),
+                  onPressed:
+                      s.total == 0 ? null : () => _reviewRecipients(s),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('Review Recipients'),
+                ),
+            () => const SizedBox(height: 10),
+            () => SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: context.cAccent,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14))),
+                    onPressed: (s.total == 0 || _msgCtrl.text.trim().isEmpty)
+                        ? null
+                        : () => _attemptSend(s),
+                    icon: const Icon(Icons.send_rounded),
+                    label: Text('Send Bulk SMS  (${s.total})',
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+          ];
+
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 30),
+            itemCount: itemBuilders.length,
+            itemBuilder: (context, index) => itemBuilders[index](),
           );
         },
       ),

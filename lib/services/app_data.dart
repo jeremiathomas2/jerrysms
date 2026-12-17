@@ -10,6 +10,7 @@ import '../models/message.dart';
 import '../models/scheduled_message.dart';
 import '../models/sim_profile.dart';
 import '../theme/app_colors.dart';
+import 'backup_service.dart';
 import 'database_service.dart';
 import 'helpers.dart';
 import 'permission_service.dart';
@@ -27,6 +28,12 @@ class AppData extends ChangeNotifier {
 
   final DatabaseService _db = DatabaseService.instance;
 
+  /// Narrow notifiers let widgets rebuild only when the thing they display
+  /// changes instead of rebuilding the whole app on every model mutation.
+  final ValueNotifier<int> revision = ValueNotifier<int>(0);
+  final ValueNotifier<int> unreadCount = ValueNotifier<int>(0);
+  final ValueNotifier<String> appearance = ValueNotifier<String>('light');
+
   final List<ConversationModel> conversations = [];
   final List<ContactModel> contacts = [];
   final List<GroupModel> groups = [];
@@ -38,6 +45,8 @@ class AppData extends ChangeNotifier {
 
   // ---- settings ----
   bool darkMode = false;
+  /// 'light' | 'dark' | 'system'. Kept in sync with [darkMode] for compat.
+  String themePreference = 'light';
   bool onboardingDone = false;
   bool confirmBeforeBulk = true;
   bool autoSaveDrafts = true;
@@ -54,11 +63,49 @@ class AppData extends ChangeNotifier {
   bool hidePreview = false;
   String whatsAppDetection = 'On';
 
+  /// Per-category notification sound selections.
+  /// Keys: incoming, sent, delivered, failed, bulk.
+  final Map<String, String> notificationSounds = {
+    'incoming': 'Default',
+    'sent': 'Default',
+    'delivered': 'Default',
+    'failed': 'Default',
+    'bulk': 'Default',
+  };
+
+  /// Selectable notification sound options.
+  static const List<String> soundOptions = [
+    'Default',
+    'Chime',
+    'Ping',
+    'Alert',
+    'None',
+  ];
+
+  /// Salted hash of the app-lock PIN (empty when no PIN is set).
+  String appLockPinHash = '';
+
+  /// True while the app is gated behind the lock screen.
+  final ValueNotifier<bool> locked = ValueNotifier<bool>(false);
+
+  DateTime? lastBackupAt;
+  String? lastBackupPath;
+
+  bool get hasAppLockPin => appLockPinHash.isNotEmpty;
+
   bool get whatsAppDetectionEnabled => whatsAppDetection == 'On';
 
   /// Public notification hook for screens that mutate models through the
   /// mutators above but need to trigger an immediate rebuild themselves.
   void broadcast() => notifyListeners();
+
+  @override
+  void notifyListeners() {
+    revision.value++;
+    unreadCount.value =
+        conversations.fold<int>(0, (sum, c) => sum + c.unreadCount);
+    super.notifyListeners();
+  }
 
   Timer? _schedulerTimer;
 
@@ -74,15 +121,19 @@ class AppData extends ChangeNotifier {
       }
     } catch (_) {}
     await _loadAll();
-    // Import the device address book on every launch (self-guards on
-    // permission + native availability).
-    await syncDeviceContacts();
-    SmsPlatformBridge.refreshSims().then((_) => notifyListeners());
+    // Non-critical work must not hold the first usable frame hostage.
+    // SIM refresh and device-contact import continue in the background.
+    SmsPlatformBridge.refreshSims().then((_) {
+      if (initialized) notifyListeners();
+    });
     SmsPlatformBridge.startIncomingListener();
     initialized = true;
     notifyListeners();
     _startScheduler();
     SmsPlatformBridge.incomingStream.listen(_onIncomingSms);
+    // Import the device address book after the app is usable (self-guards on
+    // permission + native availability and only runs once per launch).
+    unawaited(syncDeviceContacts());
   }
 
   Future<void> _loadSettings() async {
@@ -91,6 +142,14 @@ class AppData extends ChangeNotifier {
       bool b(String k, bool dflt) =>
           raw.containsKey(k) ? raw[k] == '1' : dflt;
       darkMode = b('darkMode', darkMode);
+      if (raw.containsKey('themePreference')) {
+        themePreference = raw['themePreference']!;
+      } else {
+        themePreference = darkMode ? 'dark' : 'light';
+      }
+      // Keep legacy bool in sync.
+      darkMode = themePreference == 'dark';
+      appearance.value = themePreference;
       confirmBeforeBulk = b('confirmBeforeBulk', confirmBeforeBulk);
       autoSaveDrafts = b('autoSaveDrafts', autoSaveDrafts);
       markReadOnOpen = b('markReadOnOpen', markReadOnOpen);
@@ -109,6 +168,17 @@ class AppData extends ChangeNotifier {
       if (raw.containsKey('whatsAppDetection')) {
         whatsAppDetection = raw['whatsAppDetection']!;
       }
+      for (final key in notificationSounds.keys) {
+        final stored = raw['sound_$key'];
+        if (stored != null && stored.isNotEmpty) {
+          notificationSounds[key] = stored;
+        }
+      }
+      appLockPinHash = raw['appLockPinHash'] ?? '';
+      final backupAt = raw['lastBackupAt'];
+      lastBackupAt =
+          (backupAt != null && backupAt.isNotEmpty) ? DateTime.tryParse(backupAt) : null;
+      lastBackupPath = raw['lastBackupPath'];
     } catch (_) {}
   }
 
@@ -453,7 +523,6 @@ class AppData extends ChangeNotifier {
   // ---------------------------------------------------------------- incoming
 
   Future<void> _onIncomingSms(IncomingSms sms) async {
-    if (!notifyIncoming) return;
     if (blockedNumbers.any((n) => normalizePhone(n) == normalizePhone(sms.phoneNumber))) {
       return;
     }
@@ -470,6 +539,10 @@ class AppData extends ChangeNotifier {
     convo.unreadCount += 1;
     persistConversation(convo);
     persistMessages(convo);
+    // The message is always stored; the toggle only governs the alert.
+    if (notifyIncoming) {
+      unawaited(playNotificationSound(notificationSounds['incoming'] ?? 'Default'));
+    }
     notifyListeners();
   }
 
@@ -482,6 +555,36 @@ class AppData extends ChangeNotifier {
     }
     return null;
   }
+
+  /// The address-book entry matching [phone], if any (normalized comparison).
+  ContactModel? contactByPhone(String phone) {
+    final n = normalizePhone(phone);
+    if (n.isEmpty) return null;
+    for (final c in contacts) {
+      if (normalizePhone(c.phone) == n) return c;
+    }
+    return null;
+  }
+
+  /// The most trustworthy name for a conversation. Prefers the live contact
+  /// name so a rename (or a device-contact sync) is reflected immediately,
+  /// then the stored name, and finally the raw number.
+  String conversationTitle(ConversationModel c) {
+    final match = contactByPhone(c.phoneNumber);
+    final contactName = match?.name.trim() ?? '';
+    if (contactName.isNotEmpty) return contactName;
+    final stored = c.contactName.trim();
+    if (stored.isNotEmpty &&
+        normalizePhone(stored) != normalizePhone(c.phoneNumber)) {
+      return stored;
+    }
+    return c.phoneNumber;
+  }
+
+  /// Whether a conversation's number is a known (saved) contact. Keeps the
+  /// chat list consistent even when the number arrived unsaved.
+  bool conversationIsSaved(ConversationModel c) =>
+      contactByPhone(c.phoneNumber) != null || c.isSaved;
 
   ConversationModel ensureConversation(String displayName,
       {required String phone, bool saved = true}) {
@@ -702,8 +805,160 @@ class AppData extends ChangeNotifier {
 
   // ---------------------------------------------------------------- settings
 
+  // ------------------------------------------------- notification sounds
+
+  Future<void> setNotificationSound(String category, String value) async {
+    notificationSounds[category] = value;
+    await _saveSetting('sound_$category', value);
+    await playNotificationSound(value);
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------------ backup
+
+  Map<String, dynamic> _settingsSnapshot() => {
+        'themePreference': themePreference,
+        'confirmBeforeBulk': confirmBeforeBulk,
+        'autoSaveDrafts': autoSaveDrafts,
+        'markReadOnOpen': markReadOnOpen,
+        'deliveryReports': deliveryReports,
+        'autoRetry': autoRetry,
+        'defaultSimId': defaultSimId,
+        'notifyIncoming': notifyIncoming,
+        'notifyDelivered': notifyDelivered,
+        'notifyFailed': notifyFailed,
+        'notifyBulkComplete': notifyBulkComplete,
+        'hidePreview': hidePreview,
+        'whatsAppDetection': whatsAppDetection,
+        'notificationSounds': Map<String, String>.from(notificationSounds),
+      };
+
+  /// Writes settings + groups to a JSON backup file and returns its path
+  /// (null when storage is unavailable). Security settings (app-lock PIN) are
+  /// intentionally never included in the backup.
+  Future<String?> exportBackup() async {
+    try {
+      final payload = <String, dynamic>{
+        'app': 'JerrySMS',
+        'format': 1,
+        'exportedAt': DateTime.now().toIso8601String(),
+        'settings': _settingsSnapshot(),
+        'groups': [
+          for (final g in groups)
+            {
+              ...g.toMap(),
+              'members': [for (final m in g.members) m.toMap(g.id)],
+            }
+        ],
+      };
+      final path = await BackupService.write(payload);
+      lastBackupAt = DateTime.now();
+      lastBackupPath = path;
+      await _saveSetting('lastBackupAt', lastBackupAt!.toIso8601String());
+      await _saveSetting('lastBackupPath', path);
+      notifyListeners();
+      return path;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Restores settings + groups from the newest readable backup.
+  /// Returns the number of groups restored, or null when no backup exists.
+  Future<int?> restoreLatestBackup() async {
+    final payload = await BackupService.readLatest();
+    if (payload == null) return null;
+    final settings = payload['settings'];
+    if (settings is Map) {
+      await _applyRestoredSettings(
+          settings.map((k, v) => MapEntry(k.toString(), v)));
+    }
+    final rawGroups = payload['groups'];
+    var restored = 0;
+    if (rawGroups is List) {
+      for (final entry in rawGroups) {
+        if (entry is! Map) continue;
+        final map = entry.map((k, v) => MapEntry(k.toString(), v));
+        final group = GroupModel.fromMap(map);
+        final members = <GroupMemberModel>[];
+        final rawMembers = map['members'];
+        if (rawMembers is List) {
+          for (final m in rawMembers) {
+            if (m is Map) {
+              members.add(GroupMemberModel.fromMap(
+                  m.map((k, v) => MapEntry(k.toString(), v))));
+            }
+          }
+        }
+        group.members = members;
+        groups.removeWhere((g) => g.id == group.id);
+        await upsertGroup(group);
+        restored++;
+      }
+    }
+    notifyListeners();
+    return restored;
+  }
+
+  Future<void> _applyRestoredSettings(Map<String, dynamic> s) async {
+    bool b(String k, bool dflt) => s[k] is bool ? s[k] as bool : dflt;
+    final sounds = s['notificationSounds'];
+    if (sounds is Map) {
+      sounds.forEach((k, v) {
+        final key = k.toString();
+        if (notificationSounds.containsKey(key) && v != null) {
+          notificationSounds[key] = v.toString();
+        }
+      });
+    }
+    await update(
+      themePreference: s['themePreference']?.toString(),
+      confirmBeforeBulk: b('confirmBeforeBulk', confirmBeforeBulk),
+      autoSaveDrafts: b('autoSaveDrafts', autoSaveDrafts),
+      markReadOnOpen: b('markReadOnOpen', markReadOnOpen),
+      deliveryReports: b('deliveryReports', deliveryReports),
+      autoRetry: b('autoRetry', autoRetry),
+      defaultSimId: s['defaultSimId'] is int
+          ? s['defaultSimId'] as int
+          : int.tryParse('${s['defaultSimId']}'),
+      notifyIncoming: b('notifyIncoming', notifyIncoming),
+      notifyDelivered: b('notifyDelivered', notifyDelivered),
+      notifyFailed: b('notifyFailed', notifyFailed),
+      notifyBulkComplete: b('notifyBulkComplete', notifyBulkComplete),
+      hidePreview: b('hidePreview', hidePreview),
+      whatsAppDetection: s['whatsAppDetection']?.toString(),
+    );
+    for (final key in notificationSounds.keys) {
+      await _saveSetting('sound_$key', notificationSounds[key] ?? 'Default');
+    }
+  }
+
+  // ---------------------------------------------------------------- app lock
+
+  Future<void> setAppLockPin(String pin) async {
+    appLockPinHash = hashPin(pin);
+    await _saveSetting('appLockPinHash', appLockPinHash);
+    notifyListeners();
+  }
+
+  Future<void> clearAppLockPin() async {
+    appLockPinHash = '';
+    await _saveSetting('appLockPinHash', '');
+    notifyListeners();
+  }
+
+  bool verifyPin(String pin) => hasAppLockPin && hashPin(pin) == appLockPinHash;
+
+  /// Locks the app immediately (called on launch and on resume).
+  void lockNow() {
+    if (appLock) locked.value = true;
+  }
+
+  void unlock() => locked.value = false;
+
   Future<void> update({
     bool? darkMode,
+    String? themePreference,
     bool? confirmBeforeBulk,
     bool? autoSaveDrafts,
     bool? markReadOnOpen,
@@ -720,7 +975,18 @@ class AppData extends ChangeNotifier {
     String? whatsAppDetection,
     bool? onboardingDone,
   }) async {
-    if (darkMode != null) this.darkMode = darkMode;
+    final previousAppearance = this.themePreference;
+    if (themePreference != null) {
+      this.themePreference = themePreference;
+      this.darkMode = themePreference == 'dark';
+    }
+    if (darkMode != null) {
+      this.darkMode = darkMode;
+      this.themePreference = darkMode ? 'dark' : 'light';
+    }
+    if (this.themePreference != previousAppearance) {
+      appearance.value = this.themePreference;
+    }
     if (confirmBeforeBulk != null) this.confirmBeforeBulk = confirmBeforeBulk;
     if (autoSaveDrafts != null) this.autoSaveDrafts = autoSaveDrafts;
     if (markReadOnOpen != null) this.markReadOnOpen = markReadOnOpen;
@@ -731,13 +997,21 @@ class AppData extends ChangeNotifier {
     if (notifyDelivered != null) this.notifyDelivered = notifyDelivered;
     if (notifyFailed != null) this.notifyFailed = notifyFailed;
     if (notifyBulkComplete != null) this.notifyBulkComplete = notifyBulkComplete;
-    if (appLock != null) this.appLock = appLock;
+    if (appLock != null) {
+      this.appLock = appLock;
+      if (!appLock) {
+        locked.value = false;
+      } else if (hasAppLockPin) {
+        locked.value = true;
+      }
+    }
     if (biometric != null) this.biometric = biometric;
     if (hidePreview != null) this.hidePreview = hidePreview;
     if (whatsAppDetection != null) this.whatsAppDetection = whatsAppDetection;
     if (onboardingDone != null) this.onboardingDone = onboardingDone;
 
     await _saveSetting('darkMode', this.darkMode ? 1 : 0);
+    await _saveSetting('themePreference', this.themePreference);
     await _saveSetting('confirmBeforeBulk', this.confirmBeforeBulk ? 1 : 0);
     await _saveSetting('autoSaveDrafts', this.autoSaveDrafts ? 1 : 0);
     await _saveSetting('markReadOnOpen', this.markReadOnOpen ? 1 : 0);

@@ -43,77 +43,86 @@ class _PickContactScreenState extends State<PickContactScreen> {
           title: Text('New Message',
               style:
                   TextStyle(color: context.cTxt, fontWeight: FontWeight.w800))),
-      body: ListView(
+      body: ListView.builder(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        children: [
-          GlassSearchField(
-              hint: 'Search contacts',
-              onChanged: (v) => setState(() => query = v)),
-          const SizedBox(height: 12),
-          GlassCard(
-            child: Row(children: [
-              Icon(Icons.dialpad_rounded, color: context.cTxt),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: _numCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                      hintText: 'Enter phone number',
-                      border: InputBorder.none,
-                      isCollapsed: true),
+        itemCount: 4 + list.length,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return GlassSearchField(
+                hint: 'Search contacts',
+                onChanged: (v) => setState(() => query = v));
+          }
+          if (index == 1) {
+            return const SizedBox(height: 12);
+          }
+          if (index == 2) {
+            return GlassCard(
+              child: Row(children: [
+                Icon(Icons.dialpad_rounded, color: context.cTxt),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _numCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                        hintText: 'Enter phone number',
+                        border: InputBorder.none,
+                        isCollapsed: true),
+                  ),
                 ),
-              ),
-              TextButton(
-                onPressed: () {
-                  if (_numCtrl.text.trim().isEmpty) return;
-                  Navigator.pop(
-                    context,
-                    ContactModel(
-                        id: 'adhoc',
-                        name: _numCtrl.text.trim(),
-                        phone: _numCtrl.text.trim(),
-                        saved: false,
-                        avatarColor: kAccentDarkBlueSoft),
-                  );
-                },
-                child: Text('Start'),
-              ),
-            ]),
-          ),
-          const SectionLabel('Contacts', icon: Icons.contacts_rounded),
-          ...list.map((c) => Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: GlassCard(
-                  onTap: () => Navigator.pop(context, c),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Row(children: [
-                    avatarFor(c.name, c.avatarColor,
-                        radius: 18, saved: c.saved),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(c.name,
-                                style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: context.cTxt)),
-                            Text(c.phone,
-                                style: TextStyle(
-                                    fontSize: 12, color: context.cFaint)),
-                          ]),
-                    ),
-                    if (SmsPlatformBridge.whatsAppAvailability(c.phone,
-                            detectionEnabled: detection) ==
-                        true)
-                      Icon(Icons.chat_rounded,
-                          size: 16, color: kSuccessGreen),
-                  ]),
+                TextButton(
+                  onPressed: () {
+                    if (_numCtrl.text.trim().isEmpty) return;
+                    Navigator.pop(
+                      context,
+                      ContactModel(
+                          id: 'adhoc',
+                          name: _numCtrl.text.trim(),
+                          phone: _numCtrl.text.trim(),
+                          saved: false,
+                          avatarColor: kAccentDarkBlueSoft),
+                    );
+                  },
+                  child: Text('Start'),
                 ),
-              )),
-        ],
+              ]),
+            );
+          }
+          if (index == 3) {
+            return const SectionLabel('Contacts', icon: Icons.contacts_rounded);
+          }
+
+          final c = list[index - 4];
+          final wa = SmsPlatformBridge.whatsAppAvailability(c.phone,
+              detectionEnabled: detection);
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: GlassCard(
+              onTap: () => Navigator.pop(context, c),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(children: [
+                avatarFor(c.name, c.avatarColor, radius: 18, saved: c.saved),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(c.name,
+                            style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: context.cTxt)),
+                        Text(c.phone,
+                            style: TextStyle(
+                                fontSize: 12, color: context.cFaint)),
+                      ]),
+                ),
+                if (wa == true)
+                  Icon(Icons.chat_rounded, size: 16, color: kSuccessGreen),
+              ]),
+            ),
+          );
+        },
       ),
     );
   }

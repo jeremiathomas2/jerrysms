@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/message.dart';
 import '../theme/app_colors.dart';
@@ -41,6 +42,31 @@ int smsSegmentCount(String text) {
 }
 
 String normalizePhone(String raw) => raw.replaceAll(RegExp(r'[\s\-()]'), '');
+
+/// Lightweight salted hash for the local app-lock PIN.
+///
+/// The PIN never leaves the device and is only compared locally, so a
+/// salted FNV-1a digest is enough to avoid persisting the raw value.
+String hashPin(String pin) {
+  const salt = 'jerrysms::pin::v1';
+  var hash = 0x811c9dc5;
+  for (final unit in '$salt$pin'.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xFFFFFFFF;
+  }
+  return hash.toRadixString(16).padLeft(8, '0');
+}
+
+/// Plays the device notification sound for the chosen [label].
+///
+/// 'None' is silent. Real audio playback is delegated to the platform's
+/// system-sound channel; unsupported platforms simply no-op.
+Future<void> playNotificationSound(String label) async {
+  if (label == 'None') return;
+  try {
+    await SystemSound.play(SystemSoundType.alert);
+  } catch (_) {}
+}
 
 Widget statusIcon(MessageStatus status,
     {double size = 15, bool onBubble = false, bool dark = false}) {

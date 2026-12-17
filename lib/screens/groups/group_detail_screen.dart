@@ -2,11 +2,13 @@
 
 import '../../theme/adaptive.dart';
 
+import '../../models/contact.dart';
 import '../../models/group.dart';
 import '../../services/app_data.dart';
 import '../../services/helpers.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/common_widgets.dart';
+import '../../widgets/contact_picker.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/glass_search_field.dart';
 import '../../widgets/glass_sheet.dart';
@@ -43,116 +45,12 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 TextStyle(fontSize: 11, color: context.cSoft)),
       ]);
 
-  void _addMember() {
-    final nameCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (sheetCtx) => Padding(
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: GlassSheet(title: 'Add Member', children: [
-          Text('Pick from contacts',
-              style: TextStyle(
-                  color: context.cTxt,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12.5)),
-          SizedBox(
-            height: 46,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: data.contacts
-                  .map((c) => Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ActionChip(
-                          avatar: CircleAvatar(
-                              radius: 10,
-                              backgroundColor: c.avatarColor,
-                              child: Text(initialsOf(c.name),
-                                  style: TextStyle(
-                                      fontSize: 8, color: Colors.white))),
-                          label: Text(c.name,
-                              style: TextStyle(fontSize: 11.5)),
-                          onPressed: () {
-                            final exists = group.members.any((m) =>
-                                normalizePhone(m.phone) ==
-                                normalizePhone(c.phone));
-                            if (exists) {
-                              showGlassSnack(context, 'Already a member',
-                                  icon: Icons.info_outline_rounded);
-                              return;
-                            }
-                            group.members.add(GroupMemberModel(
-                                id:
-                                    'gm${DateTime.now().microsecondsSinceEpoch}',
-                                name: c.name,
-                                phone: c.phone,
-                                saved: c.saved));
-                            data.upsertGroup(group);
-                            Navigator.pop(sheetCtx);
-                          },
-                        ),
-                      ))
-                  .toList(),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Text('Or add an unsaved number',
-              style: TextStyle(
-                  color: context.cTxt,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12.5)),
-          const SizedBox(height: 6),
-          TextField(
-              controller: nameCtrl,
-              decoration:
-                  const InputDecoration(labelText: 'Name (optional)')),
-          const SizedBox(height: 8),
-          TextField(
-              controller: phoneCtrl,
-              keyboardType: TextInputType.phone,
-              decoration:
-                  const InputDecoration(labelText: 'Phone number')),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                  backgroundColor: context.cAccent,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12))),
-              onPressed: () {
-                final phone = phoneCtrl.text.trim();
-                if (phone.isEmpty) return;
-                final exists = group.members.any((m) =>
-                    normalizePhone(m.phone) == normalizePhone(phone));
-                if (exists) {
-                  showGlassSnack(context, 'Duplicate number skipped',
-                      icon: Icons.warning_amber_rounded);
-                  Navigator.pop(sheetCtx);
-                  return;
-                }
-                group.members.add(GroupMemberModel(
-                    id: 'gm${DateTime.now().microsecondsSinceEpoch}',
-                    name: nameCtrl.text.trim().isEmpty
-                        ? phone
-                        : nameCtrl.text.trim(),
-                    phone: phone,
-                    saved: false));
-                data.upsertGroup(group);
-                Navigator.pop(sheetCtx);
-              },
-              child: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text('Add to Group')),
-            ),
-          ),
-        ]),
-      ),
+  Future<void> _addMember() async {
+    await showCenteredGlassDialog<void>(
+      context,
+      builder: (_) => _AddMemberDialog(group: group),
     );
+    if (mounted) setState(() {});
   }
 
   void _showGroupMenu() {
@@ -211,9 +109,9 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: data,
-      builder: (context, _) {
+    return ValueListenableBuilder<int>(
+      valueListenable: data.revision,
+      builder: (context, _, _) {
         final live =
             data.groups.where((g) => g.id == widget.groupId).toList();
         if (live.isEmpty) {
@@ -241,8 +139,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                     color: context.cTxt, fontWeight: FontWeight.w800)),
             actions: [
               IconButton(
-                icon: Icon(Icons.campaign_rounded,
-                    color: context.cTxt),
+                icon: Icon(Icons.campaign_rounded, color: context.cTxt),
                 tooltip: 'Send bulk SMS to group',
                 onPressed: () => Navigator.push(
                     context,
@@ -251,8 +148,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                             BulkSmsScreen(preselectedGroupId: group.id))),
               ),
               IconButton(
-                  icon: Icon(Icons.more_vert_rounded,
-                      color: context.cTxt),
+                  icon: Icon(Icons.more_vert_rounded, color: context.cTxt),
                   onPressed: _showGroupMenu),
             ],
           ),
@@ -260,76 +156,248 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             onPressed: _addMember,
             icon: Icons.person_add_alt_1_rounded,
           ),
-          body: ListView(
+          body: ListView.builder(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
-            children: [
-              GlassCard(
-                child: Row(
-                  children: [
-                    Expanded(child: _statBlock('${group.members.length}', 'Total')),
-                    Expanded(child: _statBlock('$savedCount', 'Saved')),
-                    Expanded(child: _statBlock('$unsavedCount', 'Unsaved')),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              GlassSearchField(
-                  hint: 'Search members…',
-                  onChanged: (v) => setState(() => query = v)),
-              const SectionLabel('Members', icon: Icons.people_alt_rounded),
-              ...members.map((m) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: GlassCard(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                      child: Row(children: [
-                        avatarFor(m.name, kAccentDarkBlueSoft,
-                            radius: 18, saved: m.saved),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(m.name,
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        color: context.cTxt)),
-                                Text(m.phone,
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        color: context.cFaint)),
-                              ]),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                              color: (m.saved ? kAccentDarkBlue : kPendingAmber)
-                                  .o(0.12),
-                              borderRadius: BorderRadius.circular(14)),
-                          child: Text(m.saved ? 'Saved' : 'Unsaved',
-                              style: TextStyle(
-                                  fontSize: 10.5,
-                                  color: m.saved
-                                      ? context.cAccent
-                                      : kPendingAmber,
-                                  fontWeight: FontWeight.w700)),
-                        ),
-                        IconButton(
-                          icon: Icon(Icons.remove_circle_outline_rounded,
-                              color: kFailRed, size: 20),
-                          onPressed: () {
-                            group.members.removeWhere((x) => x.id == m.id);
-                            data.upsertGroup(group);
-                          },
-                        ),
-                      ]),
+            itemCount: 4 + members.length,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return GlassCard(
+                  child: Row(
+                    children: [
+                      Expanded(
+                          child:
+                              _statBlock('${group.members.length}', 'Total')),
+                      Expanded(child: _statBlock('$savedCount', 'Saved')),
+                      Expanded(child: _statBlock('$unsavedCount', 'Unsaved')),
+                    ],
+                  ),
+                );
+              }
+              if (index == 1) {
+                return const SizedBox(height: 12);
+              }
+              if (index == 2) {
+                return GlassSearchField(
+                    hint: 'Search members…',
+                    onChanged: (v) => setState(() => query = v));
+              }
+              if (index == 3) {
+                return const SectionLabel('Members',
+                    icon: Icons.people_alt_rounded);
+              }
+
+              final m = members[index - 4];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: GlassCard(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  child: Row(children: [
+                    avatarFor(m.name, kAccentDarkBlueSoft,
+                        radius: 18, saved: m.saved),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(m.name,
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: context.cTxt)),
+                            Text(m.phone,
+                                style: TextStyle(
+                                    fontSize: 12, color: context.cFaint)),
+                          ]),
                     ),
-                  )),
-            ],
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                          color: (m.saved ? kAccentDarkBlue : kPendingAmber)
+                              .o(0.12),
+                          borderRadius: BorderRadius.circular(14)),
+                      child: Text(m.saved ? 'Saved' : 'Unsaved',
+                          style: TextStyle(
+                              fontSize: 10.5,
+                              color: m.saved
+                                  ? context.cAccent
+                                  : kPendingAmber,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.remove_circle_outline_rounded,
+                          color: kFailRed, size: 20),
+                      onPressed: () {
+                        group.members.removeWhere((x) => x.id == m.id);
+                        data.upsertGroup(group);
+                      },
+                    ),
+                  ]),
+                ),
+              );
+            },
           ),
         );
       },
+    );
+  }
+}
+
+/// Centered "Add Member" modal: search the address book and tap a contact to
+/// add it to the group, with an option to add an unsaved number.
+class _AddMemberDialog extends StatefulWidget {
+  final GroupModel group;
+  const _AddMemberDialog({required this.group});
+
+  @override
+  State<_AddMemberDialog> createState() => _AddMemberDialogState();
+}
+
+class _AddMemberDialogState extends State<_AddMemberDialog> {
+  final AppData data = AppData.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    data.syncDeviceContacts();
+  }
+
+  bool _isMember(String phone) => widget.group.members
+      .any((m) => normalizePhone(m.phone) == normalizePhone(phone));
+
+  Set<String> get _memberIds =>
+      data.contacts.where((c) => _isMember(c.phone)).map((c) => c.id).toSet();
+
+  void _addMember(GroupMemberModel m) {
+    setState(() => widget.group.members.add(m));
+    data.upsertGroup(widget.group);
+  }
+
+  void _addContact(ContactModel c) {
+    if (_isMember(c.phone)) {
+      showGlassSnack(context, '${c.name} is already a member',
+          icon: Icons.info_outline_rounded);
+      return;
+    }
+    _addMember(GroupMemberModel(
+        id: 'gm${DateTime.now().microsecondsSinceEpoch}',
+        name: c.name,
+        phone: c.phone,
+        saved: c.saved));
+    showGlassSnack(context, '${c.name} added to ${widget.group.name}',
+        icon: Icons.check_circle_outline_rounded);
+  }
+
+  Future<void> _promptUnsaved() async {
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    await showCenteredGlassDialog<void>(
+      context,
+      builder: (dctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const DialogHeader(
+              icon: Icons.person_outline_rounded, title: 'Unsaved number'),
+          TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(labelText: 'Name (optional)')),
+          const SizedBox(height: 8),
+          TextField(
+              controller: phoneCtrl,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Phone number')),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: context.cAccent,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12))),
+              onPressed: () {
+                final phone = phoneCtrl.text.trim();
+                if (phone.isEmpty) {
+                  showGlassSnack(dctx, 'Enter a phone number',
+                      icon: Icons.error_outline_rounded);
+                  return;
+                }
+                if (_isMember(phone)) {
+                  showGlassSnack(dctx, 'Duplicate number skipped',
+                      icon: Icons.warning_amber_rounded);
+                  return;
+                }
+                final name = nameCtrl.text.trim().isEmpty
+                    ? phone
+                    : nameCtrl.text.trim();
+                _addMember(GroupMemberModel(
+                    id: 'gm${DateTime.now().microsecondsSinceEpoch}',
+                    name: name,
+                    phone: phone,
+                    saved: false));
+                Navigator.pop(dctx);
+                showGlassSnack(context, '$name added to ${widget.group.name}',
+                    icon: Icons.check_circle_outline_rounded);
+              },
+              child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('Add to Group')),
+            ),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        DialogHeader(
+          icon: Icons.person_add_alt_1_rounded,
+          title: 'Add Member',
+          subtitle: 'Search contacts and tap to add',
+        ),
+        Expanded(
+          child: ContactSearchPicker(
+            contacts: data.contacts,
+            selectedIds: _memberIds,
+            hint: 'Search contacts…',
+            badgeFor: (c) => _isMember(c.phone) ? 'Added' : null,
+            onTapContact: _addContact,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            TextButton.icon(
+              icon: Icon(Icons.person_outline_rounded,
+                  size: 18, color: context.cSoft),
+              label: Text('Unsaved number',
+                  style: TextStyle(color: context.cSoft)),
+              onPressed: _promptUnsaved,
+            ),
+            const Spacer(),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: context.cAccent,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12))),
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: const Padding(
+                  padding:
+                      EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  child: Text('Done')),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

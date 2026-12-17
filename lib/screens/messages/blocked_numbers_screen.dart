@@ -53,48 +53,50 @@ class _BlockedNumbersScreenState extends State<BlockedNumbersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: data,
-      builder: (context, _) {
-        return Scaffold(
-          backgroundColor: Colors.transparent,
-          appBar: AppBar(
-              title: Text('Blocked Numbers',
-                  style: TextStyle(
-                      color: context.cTxt, fontWeight: FontWeight.w800))),
-          floatingActionButton: GlassFab(
-            onPressed: _showAddDialog,
-            icon: Icons.block_rounded,
-          ),
-          body: data.blockedNumbers.isEmpty
-              ? Center(
-                  child: Text('No blocked numbers',
-                      style:
-                          TextStyle(color: context.cSoft)))
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 30),
-                  children: data.blockedNumbers
-                      .map((n) => Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: GlassCard(
-                              child: Row(children: [
-                                Icon(Icons.block_rounded,
-                                    color: kFailRed),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                    child: Text(n,
-                                        style: TextStyle(
-                                            fontWeight: FontWeight.w600))),
-                                TextButton(
-                                  onPressed: () => data.unblockNumber(n),
-                                  child: Text('Unblock'),
-                                ),
-                              ]),
-                            ),
-                          ))
-                      .toList()),
-        );
-      },
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(
+          title: Text('Blocked Numbers',
+              style: TextStyle(
+                  color: context.cTxt, fontWeight: FontWeight.w800))),
+      floatingActionButton: GlassFab(
+        onPressed: _showAddDialog,
+        icon: Icons.block_rounded,
+      ),
+      body: ValueListenableBuilder<int>(
+        valueListenable: data.revision,
+        builder: (context, _, _) {
+          if (data.blockedNumbers.isEmpty) {
+            return Center(
+                child: Text('No blocked numbers',
+                    style: TextStyle(color: context.cSoft)));
+          }
+          return ListView.builder(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 30),
+            itemCount: data.blockedNumbers.length,
+            itemBuilder: (context, index) {
+              final n = data.blockedNumbers[index];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: GlassCard(
+                  child: Row(children: [
+                    const Icon(Icons.block_rounded, color: kFailRed),
+                    const SizedBox(width: 12),
+                    Expanded(
+                        child: Text(n,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w600))),
+                    TextButton(
+                      onPressed: () => data.unblockNumber(n),
+                      child: const Text('Unblock'),
+                    ),
+                  ]),
+                ),
+              );
+            },
+          );
+        },
+      ),
     );
   }
 }
